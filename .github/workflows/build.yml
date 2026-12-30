@@ -1,0 +1,39 @@
+name: Build MilesBook APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Stable signing key from secrets (if set)
+        env:
+          KS_B64: ${{ secrets.MILESBOOK_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.MILESBOOK_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.MILESBOOK_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.MILESBOOK_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "$KS_B64" | base64 -d > milesbook-sideload.keystore
+            SIZE=$(stat -c%s milesbook-sideload.keystore)
+            echo "Keystore decoded: $SIZE bytes"
+            if [ "$SIZE" -lt 1000 ]; then echo "::error::MILESBOOK_KEYSTORE_BASE64 decoded too small"; exit 1; fi
+            keytool -list -keystore milesbook-sideload.keystore -storepass "$KS_PASS" -alias "$KEY_ALIAS" > /dev/null \
+              || { echo "::error::Keystore password/alias secret does not open the keystore"; exit 1; }
+            printf 'storeFile=../milesbook-sideload.keystore\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+              "$KS_PASS" "$KEY_ALIAS" "$KEY_PASS" > keystore.properties
+            echo "Stable signing ON"
+          else
+            echo "::warning::Signing secrets not set - debug-signed APK (updates may need uninstall). Add the 4 MILESBOOK_* secrets, see README."
+          fi
+      - name: Unit tests (OCR parser, Prem's sample preplans)
+        run: gradle testDebugUnitTest --no-daemon
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MilesBook-APK
+          path: app/build/outputs/apk/debug/*.apk
