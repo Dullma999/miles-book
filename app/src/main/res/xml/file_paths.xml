@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Temporary preplan photos (cache, deleted after extraction) and backup exports -->
+    <cache-path name="cache" path="." />
+    <files-path name="backup" path="backup/" />
+</paths>
